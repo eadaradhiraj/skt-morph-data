@@ -36,3 +36,23 @@ def test_search_nanj_negation_participles():
 
     an = skt.analyze("apratijiGfkzuH", limit=5)
     assert any(h.get("dhatu_id") == "09.0071" and h.get("nanj_prefix") == "a" for h in an)
+
+
+def test_search_mang_yoge_namul_anusvara_and_upasarga():
+    # माङ्योगे (augmentless secondary lakara)
+    stha = skt.search_forms("sTAH", exact=True, limit=5)
+    assert any(h["dhatu_id"] == "01.1077" and h.get("form_type") == "plung" for h in stha)
+
+    # Reduplicated णमुल् (vAhaMvAham -> vAham)
+    namul = skt.search_forms("vAhaMvAham", exact=True, limit=5)
+    assert any(h["dhatu_id"] == "01.0952" and h.get("pratyaya") == "Ramul" for h in namul)
+
+    # Anusvara normalization (vyaramsIt -> vyaraMsIt)
+    vyar = skt.search_forms("vyaramsIt", exact=True, limit=5)
+    assert any(h["dhatu_id"] == "01.0953" for h in vyar)
+
+    # Unindexed compositional prefix peeling (e.g. api + aBavat or sam + pra + Bavati)
+    comp = skt.search_forms("apiBavati", exact=True, limit=5)
+    assert any(h["dhatu_id"] == "01.0001" for h in comp)
+    comp2 = skt.search_forms("sampraBavati", exact=True, limit=5)
+    assert any(h["dhatu_id"] == "01.0001" for h in comp2)

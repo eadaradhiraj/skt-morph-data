@@ -222,15 +222,119 @@ def search_dhatus(
     return _dict_rows(cur)
 
 
+import re
+
+_SLP1_VOWELS = set("aAiIuUfFxXeEoO")
+_AUGMENT_LAKARAS = ("plang", "alang", "plung", "alung", "plrung", "alrung")
+_SLP1_UPASARGAS = (
+    "parA", "prati", "pari", "aDi", "api", "ati", "aBi", "anu", "ava", "apa", "upa",
+    "pra", "sam", "nis", "nir", "dus", "dur", "ut", "ud", "vi", "ni", "su", "A",
+)
+
+
 def unroll_nanj(slp: str) -> list[tuple[str, str]]:
     """Unroll Pāṇinian नञ् negation prefixes (a- before C, an- before V) in SLP1."""
     s = slp.strip()
-    vowels = set("aAiIuUfFxXeEoO")
     out: list[tuple[str, str]] = []
-    if len(s) >= 4 and s.startswith("an") and s[2] in vowels:
+    if len(s) >= 4 and s.startswith("an") and s[2] in _SLP1_VOWELS:
         out.append(("an", s[2:]))
-    if len(s) >= 4 and s.startswith("a") and s[1] not in vowels:
+    if len(s) >= 4 and s.startswith("a") and s[1] not in _SLP1_VOWELS:
         out.append(("a", s[1:]))
+    return out
+
+
+def unroll_namul(slp: str) -> list[str]:
+    """Unroll reduplicated णमुल् absolutives (e.g. vAhaMvAham -> vAham) in SLP1."""
+    s = slp.strip()
+    if len(s) >= 6 and len(s) % 2 == 0:
+        half = len(s) // 2
+        left, right = s[:half], s[half:]
+        if right.endswith("am") and (left == right[:-1] + "M" or left == right):
+            return [right]
+    return []
+
+
+def unroll_mang_yoge(slp: str) -> list[str]:
+    """Restore अडागम for consonant-initial augmentless secondary lakāras (माङ्योगे 6.4.74)."""
+    s = slp.strip()
+    if len(s) >= 3 and s[0] not in _SLP1_VOWELS:
+        return ["a" + s]
+    return []
+
+
+def normalize_anusvara_slp1(slp: str) -> str:
+    """Normalize ASCII 'm' before sibilants/h to SLP1 anusvāra 'M'."""
+    return re.sub(r"m(?=[Szsh])", "M", slp.strip())
+
+
+def _peel_upasarga_once(s: str) -> list[tuple[str, str]]:
+    """Return candidate (upasarga_slp1, rest_slp1) splits inverting common SLP1 sandhi."""
+    out: list[tuple[str, str]] = []
+    # 1. Direct literal prefix match (and anusvāra before consonant -> sam)
+    if s.startswith("saM") and len(s) >= 5 and s[3] not in _SLP1_VOWELS:
+        out.append(("sam", s[3:]))
+    for u in _SLP1_UPASARGAS:
+        if len(s) > len(u) + 1 and s.startswith(u):
+            out.append((u, s[len(u):]))
+    # 2. Yaṇ (i + V -> yV, u + V -> vV)
+    for u in ("aDi", "api", "ati", "aBi", "prati", "pari", "vi", "ni"):
+        yan = u[:-1] + "y"
+        if len(s) > len(yan) + 1 and s.startswith(yan) and s[len(yan)] in _SLP1_VOWELS:
+            vrest = s[len(yan):]
+            out.append((u, vrest))
+    for u in ("anu", "su"):
+        yan = u[:-1] + "v"
+        if len(s) > len(yan) + 1 and s.startswith(yan) and s[len(yan)] in _SLP1_VOWELS:
+            out.append((u, s[len(yan):]))
+    # 3. Savarṇa dīrgha / guṇa after a-final upasargas (pra, parA, apa, ava, upa)
+    for u in ("pra", "parA", "apa", "ava", "upa"):
+        stem = u[:-1]
+        if len(s) <= len(stem) + 2 or not s.startswith(stem):
+            continue
+        ch = s[len(stem)]
+        tail = s[len(stem) + 1:]
+        if ch == "A":
+            out.append((u, "a" + tail))
+            out.append((u, "A" + tail))
+        elif ch == "e":
+            out.append((u, "i" + tail))
+            out.append((u, "I" + tail))
+        elif ch == "o":
+            out.append((u, "u" + tail))
+            out.append((u, "U" + tail))
+        elif ch == "E":
+            out.append((u, "e" + tail))
+        elif ch == "O":
+            out.append((u, "o" + tail))
+    # 4. Savarṇa dīrgha i+i/I->I after i-final upasargas
+    for u in ("vi", "ni", "aDi", "api", "ati", "aBi", "prati", "pari"):
+        if len(s) > len(u) + 1 and s.startswith(u[:-1] + "I"):
+            tail = s[len(u):]
+            out.append((u, "i" + tail))
+            out.append((u, "I" + tail))
+    return out
+
+
+def _unroll_upasarga_candidates(slp: str, max_depth: int = 3) -> list[tuple[str, str]]:
+    """Peel up to `max_depth` upasargas in SLP1, returning [(prefix_chain, base), ...]."""
+    seen: set[tuple[str, str]] = set()
+    frontier: list[tuple[list[str], str]] = [([], slp.strip())]
+    out: list[tuple[str, str]] = []
+    for _ in range(max_depth):
+        next_frontier: list[tuple[list[str], str]] = []
+        for pfxs, rem in frontier:
+            for u, base in _peel_upasarga_once(rem):
+                if len(base) < 2:
+                    continue
+                chain = pfxs + [u]
+                pstr = ";".join(chain)
+                if (pstr, base) not in seen:
+                    seen.add((pstr, base))
+                    out.append((pstr, base))
+                    next_frontier.append((chain, base))
+        frontier = next_frontier
+        if not frontier:
+            break
     return out
 
 
@@ -240,6 +344,7 @@ def search_forms(
     gana: str | None = None,
     limit: int = 50,
     db_path: Path | str | None = None,
+    _allow_fallback: bool = True,
 ) -> list[dict[str, Any]]:
     """Exact or substring search across all forms.
 
@@ -395,13 +500,53 @@ def search_forms(
         # exact hits first
         return (-exact_hit, h["dhatu_id"], h["prefix"], h["category"], h.get("pratyaya",""))
     hits.sort(key=sort_key)
-    if not hits and exact:
-        # Pāṇinian नञ् negation fallback (2.2.6 / 6.3.73–74): strip a-/an- on participles
+    if not hits and exact and _allow_fallback:
+        # 1. Loose SLP1 anusvāra ('m' before sibilants/h -> 'M', e.g. vyaramsIt -> vyaraMsIt)
+        norm = normalize_anusvara_slp1(text)
+        if norm != text:
+            norm_hits = search_forms(norm, exact=True, gana=gana, limit=limit, db_path=db_path, _allow_fallback=False)
+            if norm_hits:
+                return norm_hits[:limit]
+
+        # 2. Reduplicated णमुल् (e.g. vAhaMvAham -> vAham)
+        for base_namul in unroll_namul(text):
+            sub_hits = search_forms(base_namul, exact=True, gana=gana, limit=limit, db_path=db_path, _allow_fallback=False)
+            namul_hits = [
+                dict(h, matched_via="namul", query_form=text)
+                for h in sub_hits
+                if h.get("match_type") == "participle" and h.get("pratyaya") == "Ramul"
+            ]
+            if namul_hits:
+                return namul_hits[:limit]
+
+        # 3. Compositional upasarga sandhi peeling against base (prefix='') forms
+        for pfx_chain, base_form in _unroll_upasarga_candidates(text):
+            sub_hits = search_forms(base_form, exact=True, gana=gana, limit=limit, db_path=db_path, _allow_fallback=False)
+            base_hits = [
+                dict(h, prefix=pfx_chain, query_form=text, matched_via="upasarga_peel")
+                for h in sub_hits
+                if (h.get("prefix") or "") == ""
+            ]
+            if base_hits:
+                return base_hits[:limit]
+
+        # 4. Pāṇinian नञ् negation (a-/an-) on participles
         for npfx, pos_text in unroll_nanj(text):
-            sub_hits = search_forms(pos_text, exact=True, gana=gana, limit=limit, db_path=db_path)
+            sub_hits = search_forms(pos_text, exact=True, gana=gana, limit=limit, db_path=db_path, _allow_fallback=True)
             part_hits = [dict(h, nanj_prefix=npfx, query_form=text) for h in sub_hits if h.get("match_type") == "participle"]
             if part_hits:
                 return part_hits[:limit]
+
+        # 5. माङ्योगे augment restoration (sTAH -> asTAH in secondary lakaras)
+        for aug_form in unroll_mang_yoge(text):
+            sub_hits = search_forms(aug_form, exact=True, gana=gana, limit=limit, db_path=db_path, _allow_fallback=False)
+            aug_hits = [
+                dict(h, matched_via="mang_yoge", query_form=text)
+                for h in sub_hits
+                if h.get("match_type") == "conjugation" and h.get("form_type") in _AUGMENT_LAKARAS
+            ]
+            if aug_hits:
+                return aug_hits[:limit]
     return hits[:limit]
 
 

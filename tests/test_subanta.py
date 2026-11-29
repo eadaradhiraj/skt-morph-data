@@ -714,6 +714,19 @@ class TestSubanta(unittest.TestCase):
         self.assertEqual(list(z60["genders"].keys()), ["f"])
         self.assertEqual(z60["genders"]["f"]["prathamA"], ["zazwiH", "-", "-"])
 
+    def test_pausa_consonant_analysis_and_citation(self):
+        from skt_morph_data import analyze_form
+        hits = analyze_form("parivrAw", limit=20)
+        self.assertTrue(
+            any(h["lemma"] == "parivrAj" and h["paradigm"] == "jas-m" and h["vibhakti"] == "prathamA" for h in hits),
+            f"parivrAw should analyze to parivrAj (jas-m): {hits}",
+        )
+        cit = analyze_form("parivrAj", limit=20)
+        self.assertTrue(
+            any(h["lemma"] == "parivrAj" and h["vibhakti"] == "citation" for h in cit),
+            f"parivrAj should yield citation reading: {cit}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

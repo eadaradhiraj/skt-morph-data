@@ -26,3 +26,13 @@ def test_search_cli_import():
     p = build_parser()
     args = p.parse_args(["search", "AdAra", "--exact", "--json"])
     assert args.text == "AdAra" and args.exact is True
+
+def test_search_nanj_negation_participles():
+    hits = skt.search_forms("apratijiGfkzuH", exact=True, limit=5)
+    assert any(h["dhatu_id"] == "09.0071" and h["prefix"] == "prati" and h.get("nanj_prefix") == "a" for h in hits)
+
+    vowel_hits = skt.search_forms("anicCan", exact=True, limit=5)
+    assert any(h["dhatu_id"] == "06.0078" and h["pratyaya"] == "Satf" and h.get("nanj_prefix") == "an" for h in vowel_hits)
+
+    an = skt.analyze("apratijiGfkzuH", limit=5)
+    assert any(h.get("dhatu_id") == "09.0071" and h.get("nanj_prefix") == "a" for h in an)

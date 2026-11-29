@@ -222,6 +222,18 @@ def search_dhatus(
     return _dict_rows(cur)
 
 
+def unroll_nanj(slp: str) -> list[tuple[str, str]]:
+    """Unroll Pāṇinian नञ् negation prefixes (a- before C, an- before V) in SLP1."""
+    s = slp.strip()
+    vowels = set("aAiIuUfFxXeEoO")
+    out: list[tuple[str, str]] = []
+    if len(s) >= 4 and s.startswith("an") and s[2] in vowels:
+        out.append(("an", s[2:]))
+    if len(s) >= 4 and s.startswith("a") and s[1] not in vowels:
+        out.append(("a", s[1:]))
+    return out
+
+
 def search_forms(
     text: str,
     exact: bool = False,
@@ -383,6 +395,13 @@ def search_forms(
         # exact hits first
         return (-exact_hit, h["dhatu_id"], h["prefix"], h["category"], h.get("pratyaya",""))
     hits.sort(key=sort_key)
+    if not hits and exact:
+        # Pāṇinian नञ् negation fallback (2.2.6 / 6.3.73–74): strip a-/an- on participles
+        for npfx, pos_text in unroll_nanj(text):
+            sub_hits = search_forms(pos_text, exact=True, gana=gana, limit=limit, db_path=db_path)
+            part_hits = [dict(h, nanj_prefix=npfx, query_form=text) for h in sub_hits if h.get("match_type") == "participle"]
+            if part_hits:
+                return part_hits[:limit]
     return hits[:limit]
 
 

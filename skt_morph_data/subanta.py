@@ -3721,6 +3721,108 @@ _ALLOW_EMPTY_BASE_PARADIGMS = {
     "tiryac_m", "tiryac_n",
 }
 
+_CONS_VARIANT_STRIPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("w", ("j", "S", "z", "h")),
+    ("q", ("j", "S", "z", "h")),
+    ("w", ("kz", "Sc")),
+    ("q", ("kz", "Sc")),
+    ("qByAm", ("j", "S", "z", "h", "kz", "Sc")),
+    ("qBiH", ("j", "S", "z", "h", "kz", "Sc")),
+    ("qByaH", ("j", "S", "z", "h", "kz", "Sc")),
+    ("wsu", ("j", "S", "z", "h", "kz", "Sc")),
+    ("wtsu", ("j", "S", "z", "h", "kz", "Sc")),
+    ("k", ("S", "c", "j")),
+    ("g", ("S", "c", "j")),
+    ("gByAm", ("S", "c", "j")),
+    ("gBiH", ("S", "c", "j")),
+    ("gByaH", ("S", "c", "j")),
+    ("kzu", ("S", "c", "j")),
+    ("O", ("",)),
+    ("aH", ("",)),
+    ("am", ("",)),
+    ("A", ("",)),
+    ("e", ("",)),
+    ("oH", ("",)),
+    ("Am", ("",)),
+    ("i", ("",)),
+)
+
+
+def _variant_consonant_analyses(word: str, loose: bool, seen: set[tuple[str, str, str, str]]) -> list[dict[str, Any]]:
+    """Analyze pausa/inflected consonant-stem surfaces against variant paradigm generators."""
+    word_norm = _norm_loose(word) if loose else word
+    cand_stems: list[str] = []
+    seen_stems: set[str] = set()
+    for suf, finals in _CONS_VARIANT_STRIPS:
+        if word.endswith(suf) and len(word) > len(suf):
+            pre = word[: len(word) - len(suf)]
+            for fin in finals:
+                stem = pre + fin
+                if fin == "" and not stem.endswith(("j", "S", "z", "h", "c")):
+                    continue
+                if stem not in seen_stems:
+                    seen_stems.add(stem)
+                    cand_stems.append(stem)
+
+    out: list[dict[str, Any]] = []
+    for stem in cand_stems:
+        for g in ("m", "f", "n"):
+            for para in generate_tables(stem, g):
+                if para.class_id == "generic":
+                    continue
+                for slot in para.cells:
+                    for form in slot.forms:
+                        if form == word or (loose and _norm_loose(form) == word_norm):
+                            vib = VIBHAKTIS[slot.vibhakti - 1] if 1 <= slot.vibhakti <= len(VIBHAKTIS) else str(slot.vibhakti)
+                            vac = VACANAS[slot.vacana - 1] if 1 <= slot.vacana <= len(VACANAS) else str(slot.vacana)
+                            key = (para.stem, para.class_id, vib, vac)
+                            if key not in seen:
+                                seen.add(key)
+                                out.append({
+                                    "type": "noun",
+                                    "match_type": "noun_declension",
+                                    "lemma": para.stem,
+                                    "word": word,
+                                    "matched_form": form,
+                                    "paradigm": para.class_id,
+                                    "paradigm_desc": f"{para.class_id} ({g})",
+                                    "ending": para.stem[-1:] or "",
+                                    "gender": g,
+                                    "vibhakti": vib,
+                                    "vacana": vac,
+                                    "suffix": "",
+                                    "base": para.stem,
+                                })
+
+    # Citation reading for bare dictionary stems ending in j/c/S/z/h (e.g. parivrAj, vAc, diS)
+    if word.endswith(("j", "c", "S", "z", "h")):
+        for g in ("m", "f", "n"):
+            for para in generate_tables(word, g):
+                if para.class_id == "generic":
+                    continue
+                if any(word == f for slot in para.cells for f in slot.forms):
+                    continue
+                key = (para.stem, para.class_id, "citation", "")
+                if key not in seen:
+                    seen.add(key)
+                    out.append({
+                        "type": "noun",
+                        "match_type": "noun_citation",
+                        "lemma": para.stem,
+                        "word": word,
+                        "matched_form": word,
+                        "paradigm": para.class_id,
+                        "paradigm_desc": f"{para.class_id} ({g}) citation",
+                        "ending": word[-1],
+                        "gender": g,
+                        "vibhakti": "citation",
+                        "vacana": "",
+                        "suffix": "",
+                        "base": para.stem,
+                    })
+    return out
+
+
 def analyze_form(word: str, limit: int = 20, loose: bool = True) -> list[dict[str, Any]]:
     """Analyze inflected nominal form -> list of possible analyses."""
     word = word.strip()
@@ -3882,6 +3984,11 @@ def analyze_form(word: str, limit: int = 20, loose: bool = True) -> list[dict[st
         hits.append(h)
         if len(hits) >= limit:
             break
+    if len(hits) < limit:
+        for vh in _variant_consonant_analyses(word, loose, seen):
+            hits.append(vh)
+            if len(hits) >= limit:
+                break
     return hits[:limit]
 
 def _find_participles_for_lemmas(lemmas: list[str], db_path=None) -> dict[str, list[dict[str, Any]]]:
@@ -4018,6 +4125,37 @@ def analyze(word: str, limit: int = 20, loose: bool = True, db_path=None, includ
                 hits.append(h)
                 if len(hits) >= limit:
                     break
+            # Pāṇinian नञ् negation fallback (2.2.6 / 6.3.73–74): when no direct
+            # verb or participle matched, peel a-/an- and promote positive participle
+            # readings ahead of generic noun guesses.
+            if include_verb and not verb_hits and not participle_hits:
+                from .query import unroll_nanj
+                nanj_hits: list[dict[str, Any]] = []
+                for npfx, pos_word in unroll_nanj(word):
+                    pos_nom = analyze_form(pos_word, limit=max(limit * 3, 60), loose=loose)
+                    pos_part_map = _find_participles_for_lemmas(list({h["lemma"] for h in pos_nom}), db_path=db_path)
+                    for h in pos_nom:
+                        l = h["lemma"]
+                        if l in pos_part_map:
+                            for p in pos_part_map[l]:
+                                ph = dict(h)
+                                ph["type"] = "participle"
+                                ph["match_type"] = "participle_declension"
+                                ph["nanj_prefix"] = npfx
+                                ph["word"] = word
+                                ph["dhatu"] = p["dhatu"]
+                                ph["dhatu_id"] = p["dhatu_id"]
+                                ph["participle_dhatu"] = p["dhatu"]
+                                ph["participle_dhatu_id"] = p["dhatu_id"]
+                                ph["pratyaya"] = p["pratyaya"]
+                                ph["category"] = p["category"]
+                                ph["prefix"] = p["prefix"]
+                                ph["participle_base"] = p["base"]
+                                ph["artha"] = p["artha"]
+                                ph["english"] = p["english"]
+                                nanj_hits.append(ph)
+                if nanj_hits:
+                    hits = (nanj_hits + hits)[:limit]
     except Exception:
         pass
     return hits[:limit]

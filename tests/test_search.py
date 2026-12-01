@@ -56,3 +56,15 @@ def test_search_mang_yoge_namul_anusvara_and_upasarga():
     assert any(h["dhatu_id"] == "01.0001" for h in comp)
     comp2 = skt.search_forms("sampraBavati", exact=True, limit=5)
     assert any(h["dhatu_id"] == "01.0001" for h in comp2)
+
+    # Retroflex ṣatva prefix peeling (अभिष्टुवन्तः / अभिष्टुवत् -> अभि + स्तुवन्तः / स्तुवत्)
+    abhi_part = skt.search_forms("aBizwuvat", exact=True, limit=5)
+    assert any(h["dhatu_id"] == "02.0038" and h["prefix"] == "aBi" and h["pratyaya"] == "Satf" for h in abhi_part)
+    abhi_decl = skt.analyze("aBizwuvantaH", limit=5)
+    assert any(
+        h.get("dhatu_id") == "02.0038"
+        and h.get("prefix") == "aBi"
+        and h.get("pratyaya") == "Satf"
+        and h.get("vibhakti") == "prathamA"
+        for h in abhi_decl
+    )

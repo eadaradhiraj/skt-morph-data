@@ -4067,6 +4067,65 @@ def _find_participles_for_lemmas(lemmas: list[str], db_path=None) -> dict[str, l
                     matched.append(item)
         if matched:
             lemma_to_parts[l] = matched
+
+    # Fallback: peel upasargas (including ṣatva zw->st) on unmatched lemmas against prefix='' rows
+    unmatched = [l for l in lemmas if l not in lemma_to_parts]
+    if unmatched:
+        try:
+            from .query import _unroll_upasarga_candidates
+            peel_map: dict[str, list[tuple[str, str]]] = {}
+            peel_bases: set[str] = set()
+            for l in unmatched:
+                pairs: list[tuple[str, str]] = []
+                for c in base_map.get(l, []):
+                    for pfx, base in _unroll_upasarga_candidates(c):
+                        pairs.append((pfx, base))
+                        peel_bases.add(base)
+                if pairs:
+                    peel_map[l] = pairs
+            if peel_bases:
+                pb_list = list(peel_bases)
+                ph = ",".join("?" for _ in pb_list)
+                pq = f"""
+                SELECT pf.dhatu_id, pf.prefix, pf.category, pf.variant as pratyaya, pf.base, pf.f,
+                       di_dhatu.value as dhatu, di_artha.value as arTaH, di_eng.value as english
+                FROM participle_forms pf
+                LEFT JOIN dhatu_info di_dhatu ON di_dhatu.dhatu_id = pf.dhatu_id AND di_dhatu.name = 'OpadeSikasvarUpam'
+                LEFT JOIN dhatu_info di_artha ON di_artha.dhatu_id = pf.dhatu_id AND di_artha.name = 'arTaH'
+                LEFT JOIN dhatu_info di_eng   ON di_eng.dhatu_id   = pf.dhatu_id AND di_eng.name   = 'English Meaning'
+                WHERE pf.prefix = '' AND (pf.base IN ({ph}) OR pf.f IN ({ph}))
+                """
+                prows = con.execute(pq, pb_list + pb_list).fetchall()
+                by_base: dict[str, list[dict[str, Any]]] = {}
+                for r in prows:
+                    pitem = {
+                        "dhatu_id": r["dhatu_id"],
+                        "prefix": "",
+                        "category": r["category"],
+                        "pratyaya": r["pratyaya"],
+                        "base": r["base"],
+                        "f": r["f"] or "",
+                        "dhatu": r["dhatu"] or "",
+                        "artha": r["arTaH"] or "",
+                        "english": r["english"] or "",
+                    }
+                    by_base.setdefault(r["base"], []).append(pitem)
+                    if r["f"]:
+                        for part in r["f"].split("/"):
+                            by_base.setdefault(part.strip(), []).append(pitem)
+                for l, pairs in peel_map.items():
+                    seen = set()
+                    matched = []
+                    for pfx, base in pairs:
+                        for pitem in by_base.get(base, []):
+                            key = (pitem["dhatu_id"], pfx, pitem["category"], pitem["pratyaya"])
+                            if key not in seen:
+                                seen.add(key)
+                                matched.append(dict(pitem, prefix=pfx))
+                    if matched:
+                        lemma_to_parts[l] = matched
+        except Exception:
+            pass
     return lemma_to_parts
 
 def analyze(word: str, limit: int = 20, loose: bool = True, db_path=None, include_verb: bool = True) -> list[dict[str, Any]]:

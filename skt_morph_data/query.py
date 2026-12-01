@@ -315,10 +315,25 @@ def _peel_upasarga_once(s: str) -> list[tuple[str, str]]:
     return out
 
 
+def _unroll_satva_slp1(s: str) -> list[str]:
+    """Reverse retroflex ṣatva clusters (zw->st, zW->sT, zk->sk, z->s) for upasarga lookup."""
+    variants: list[str] = [s]
+    for src, dst in (("zw", "st"), ("zW", "sT"), ("zk", "sk")):
+        if src in s:
+            v = s.replace(src, dst)
+            if v not in variants:
+                variants.append(v)
+    if "z" in s:
+        v = s.replace("z", "s")
+        if v not in variants:
+            variants.append(v)
+    return variants
+
+
 def _unroll_upasarga_candidates(slp: str, max_depth: int = 3) -> list[tuple[str, str]]:
     """Peel up to `max_depth` upasargas in SLP1, returning [(prefix_chain, base), ...]."""
     seen: set[tuple[str, str]] = set()
-    frontier: list[tuple[list[str], str]] = [([], slp.strip())]
+    frontier: list[tuple[list[str], str]] = [([], cand) for cand in _unroll_satva_slp1(slp.strip())]
     out: list[tuple[str, str]] = []
     for _ in range(max_depth):
         next_frontier: list[tuple[list[str], str]] = []

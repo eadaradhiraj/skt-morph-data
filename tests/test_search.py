@@ -68,3 +68,9 @@ def test_search_mang_yoge_namul_anusvara_and_upasarga():
         and h.get("vibhakti") == "prathamA"
         for h in abhi_decl
     )
+
+    # Transparent-augment ṣatva and ud+S sandhi peeling
+    aug_satva = skt.search_forms("aByazeDat", exact=True, limit=5)
+    assert any(h["dhatu_id"] == "01.0049" and h["prefix"] == "aBi" for h in aug_satva)
+    ucchvas = skt.search_forms("samucCvasiti", exact=True, limit=5)
+    assert any(h["dhatu_id"] == "02.0064" and h["prefix"] == "sam;ud" for h in ucchvas)

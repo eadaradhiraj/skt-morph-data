@@ -312,6 +312,10 @@ def _peel_upasarga_once(s: str) -> list[tuple[str, str]]:
             tail = s[len(u):]
             out.append((u, "i" + tail))
             out.append((u, "I" + tail))
+    # 5. ud consonant/sibilant/h sandhi (ucC->ud+S, udD->ud+h, ucc/ujj/ull/unn)
+    for cluster, init in (("ucC", "S"), ("udD", "h"), ("ucc", "c"), ("ujj", "j"), ("ull", "l"), ("unn", "n")):
+        if len(s) > len(cluster) + 1 and s.startswith(cluster):
+            out.append(("ud", init + s[len(cluster):]))
     return out
 
 

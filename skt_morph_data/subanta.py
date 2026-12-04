@@ -4072,14 +4072,14 @@ def _find_participles_for_lemmas(lemmas: list[str], db_path=None) -> dict[str, l
     unmatched = [l for l in lemmas if l not in lemma_to_parts]
     if unmatched:
         try:
-            from .query import _unroll_upasarga_candidates
-            peel_map: dict[str, list[tuple[str, str]]] = {}
+            from .query import _unroll_upasarga_candidates, _satva_allowed
+            peel_map: dict[str, list[tuple[str, str, bool]]] = {}
             peel_bases: set[str] = set()
             for l in unmatched:
-                pairs: list[tuple[str, str]] = []
+                pairs: list[tuple[str, str, bool]] = []
                 for c in base_map.get(l, []):
-                    for pfx, base in _unroll_upasarga_candidates(c):
-                        pairs.append((pfx, base))
+                    for pfx, base, satva_used in _unroll_upasarga_candidates(c):
+                        pairs.append((pfx, base, satva_used))
                         peel_bases.add(base)
                 if pairs:
                     peel_map[l] = pairs
@@ -4116,8 +4116,10 @@ def _find_participles_for_lemmas(lemmas: list[str], db_path=None) -> dict[str, l
                 for l, pairs in peel_map.items():
                     seen = set()
                     matched = []
-                    for pfx, base in pairs:
+                    for pfx, base, satva_used in pairs:
                         for pitem in by_base.get(base, []):
+                            if satva_used and not _satva_allowed(pfx, pitem["dhatu_id"]):
+                                continue
                             key = (pitem["dhatu_id"], pfx, pitem["category"], pitem["pratyaya"])
                             if key not in seen:
                                 seen.add(key)

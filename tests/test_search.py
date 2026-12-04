@@ -74,3 +74,15 @@ def test_search_mang_yoge_namul_anusvara_and_upasarga():
     assert any(h["dhatu_id"] == "01.0049" and h["prefix"] == "aBi" for h in aug_satva)
     ucchvas = skt.search_forms("samucCvasiti", exact=True, limit=5)
     assert any(h["dhatu_id"] == "02.0064" and h["prefix"] == "sam;ud" for h in ucchvas)
+
+    # Pāṇinian 8.3.68 vs 8.3.65 gating on ava + stubh/stambh
+    assert skt.search_forms("avazwubDaH", exact=True, limit=5) == []
+    assert not any(
+        h.get("dhatu_id") in ("01.0460", "09.0008")
+        for h in skt.analyze("avazwubDaH", limit=5)
+    )
+    avastambh = skt.search_forms("avazwabDaH", exact=True, limit=5)
+    assert any(h["dhatu_id"] == "09.0007" and h["prefix"] == "ava" for h in avastambh)
+    viztubh = skt.search_forms("vizwubDaH", exact=True, limit=5)
+    assert any(h["dhatu_id"] == "01.0460" and h["prefix"] == "vi" for h in viztubh)
+    assert not any(h["dhatu_id"] == "09.0008" for h in viztubh)

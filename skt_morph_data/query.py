@@ -319,38 +319,54 @@ def _peel_upasarga_once(s: str) -> list[tuple[str, str]]:
     return out
 
 
-def _unroll_satva_slp1(s: str) -> list[str]:
-    """Reverse retroflex ṣatva clusters (zw->st, zW->sT, zk->sk, z->s) for upasarga lookup."""
-    variants: list[str] = [s]
+_IN_TRIGGERS = ("i", "I", "u", "U", "nis", "nir", "dus", "dur")
+
+
+def _satva_allowed(pfx_chain: str, dhatu_id: str) -> bool:
+    """Enforce Pāṇinian ṣatva trigger conditions (8.3.65 vs 8.3.68 ava + stanBu~)."""
+    last_tok = pfx_chain.split(";")[-1]
+    if last_tok == "ava":
+        return dhatu_id in ("01.0451", "09.0007", "01.0846")
+    if last_tok.endswith(_IN_TRIGGERS):
+        return dhatu_id != "09.0008"
+    return False
+
+
+def _unroll_satva_slp1(s: str) -> list[tuple[str, bool]]:
+    """Reverse retroflex ṣatva clusters (zw->st, zW->sT, zk->sk, z->s), tagging whether satva applied."""
+    variants: list[tuple[str, bool]] = [(s, False)]
+    seen = {s}
     for src, dst in (("zw", "st"), ("zW", "sT"), ("zk", "sk")):
         if src in s:
             v = s.replace(src, dst)
-            if v not in variants:
-                variants.append(v)
+            if v not in seen:
+                seen.add(v)
+                variants.append((v, True))
     if "z" in s:
         v = s.replace("z", "s")
-        if v not in variants:
-            variants.append(v)
+        if v not in seen:
+            seen.add(v)
+            variants.append((v, True))
     return variants
 
 
-def _unroll_upasarga_candidates(slp: str, max_depth: int = 3) -> list[tuple[str, str]]:
-    """Peel up to `max_depth` upasargas in SLP1, returning [(prefix_chain, base), ...]."""
-    seen: set[tuple[str, str]] = set()
-    frontier: list[tuple[list[str], str]] = [([], cand) for cand in _unroll_satva_slp1(slp.strip())]
-    out: list[tuple[str, str]] = []
+def _unroll_upasarga_candidates(slp: str, max_depth: int = 3) -> list[tuple[str, str, bool]]:
+    """Peel up to `max_depth` upasargas in SLP1, returning [(prefix_chain, base, satva_used), ...]."""
+    seen: set[tuple[str, str, bool]] = set()
+    frontier: list[tuple[list[str], str, bool]] = [([], cand, used) for cand, used in _unroll_satva_slp1(slp.strip())]
+    out: list[tuple[str, str, bool]] = []
     for _ in range(max_depth):
-        next_frontier: list[tuple[list[str], str]] = []
-        for pfxs, rem in frontier:
+        next_frontier: list[tuple[list[str], str, bool]] = []
+        for pfxs, rem, used in frontier:
             for u, base in _peel_upasarga_once(rem):
                 if len(base) < 2:
                     continue
                 chain = pfxs + [u]
                 pstr = ";".join(chain)
-                if (pstr, base) not in seen:
-                    seen.add((pstr, base))
-                    out.append((pstr, base))
-                    next_frontier.append((chain, base))
+                if (pstr, base, used) not in seen:
+                    seen.add((pstr, base, used))
+                    out.append((pstr, base, used))
+                    next_frontier.append((chain, base, used))
         frontier = next_frontier
         if not frontier:
             break
@@ -539,12 +555,13 @@ def search_forms(
                 return namul_hits[:limit]
 
         # 3. Compositional upasarga sandhi peeling against base (prefix='') forms
-        for pfx_chain, base_form in _unroll_upasarga_candidates(text):
+        for pfx_chain, base_form, satva_used in _unroll_upasarga_candidates(text):
             sub_hits = search_forms(base_form, exact=True, gana=gana, limit=limit, db_path=db_path, _allow_fallback=False)
             base_hits = [
                 dict(h, prefix=pfx_chain, query_form=text, matched_via="upasarga_peel")
                 for h in sub_hits
                 if (h.get("prefix") or "") == ""
+                and (not satva_used or _satva_allowed(pfx_chain, h["dhatu_id"]))
             ]
             if base_hits:
                 return base_hits[:limit]

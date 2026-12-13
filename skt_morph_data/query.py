@@ -321,15 +321,53 @@ def _peel_upasarga_once(s: str) -> list[tuple[str, str]]:
 
 _IN_TRIGGERS = ("i", "I", "u", "U", "nis", "nir", "dus", "dur")
 
+# Pāṇini 8.3.65–8.3.76 + 8.3.101 dhātus allowing boundary s->z after iN/ku triggers.
+_BOUNDARY_SATVA_DHATUS = frozenset({
+    "01.0049", "01.0050", "01.0450",  # sidh (8.3.65)
+    "01.0451", "01.0452", "01.0460",  # stambh, skambh, stubh (8.3.65, 8.3.67)
+    "01.0574",                        # sev (8.3.70)
+    "01.0865",                        # syand (8.3.72)
+    "01.0961",                        # svan (8.3.69)
+    "01.0988",                        # sah bhvadi (8.3.70: pari/ni/vi only)
+    "01.0990", "06.0163", "10.0368",  # sad (8.3.66: not prati)
+    "01.1077",                        # stha (8.3.65)
+    "01.1131", "01.1134", "01.1142",  # svanj, skand, sanj (8.3.65, 8.3.73)
+    "02.0025", "02.0036", "02.0038",  # su, stu (8.3.65)
+    "04.0002", "04.0027", "04.0042",  # siv, su, so (8.3.65, 8.3.70)
+    "05.0001", "05.0002",             # su, si (8.3.65, 8.3.70)
+    "06.0121", "06.0144", "06.0145", "06.0170",  # sphur, su, kf (sut), sic (8.3.65, 8.3.76)
+    "08.0010",                        # kr (sut)
+    "09.0005", "09.0007", "09.0009",  # si, stambh, skambh (8.3.65, 8.3.67, 8.3.70)
+})
 
-def _satva_allowed(pfx_chain: str, dhatu_id: str) -> bool:
-    """Enforce Pāṇinian ṣatva trigger conditions (8.3.65 vs 8.3.68 ava + stanBu~)."""
+
+def _boundary_satva_at_root(orig_slp: str, base_form: str) -> bool:
+    """True when ṣatva unrolling flipped the prefix-boundary s (root-initial or post-augment)."""
+    if len(orig_slp) < len(base_form) or not base_form:
+        return False
+    tail = orig_slp[-len(base_form):]
+    if base_form[0] == "s" and tail[0] == "z":
+        return True
+    if len(base_form) >= 2 and base_form[:2] in ("as", "As") and tail[1] == "z":
+        return True
+    return False
+
+
+def _satva_allowed(pfx_chain: str, dhatu_id: str, base_form: str = "", orig_slp: str = "") -> bool:
+    """Enforce Pāṇinian ṣatva trigger conditions (8.3.65–8.3.76 vs 8.3.111 सात्पदाद्योः)."""
     last_tok = pfx_chain.split(";")[-1]
     if last_tok == "ava":
         return dhatu_id in ("01.0451", "09.0007", "01.0846")
-    if last_tok.endswith(_IN_TRIGGERS):
-        return dhatu_id != "09.0008"
-    return False
+    if not last_tok.endswith(_IN_TRIGGERS) or dhatu_id == "09.0008":
+        return False
+    if orig_slp and base_form and _boundary_satva_at_root(orig_slp, base_form):
+        if dhatu_id not in _BOUNDARY_SATVA_DHATUS:
+            return False
+        if last_tok == "prati" and dhatu_id in ("01.0990", "06.0163", "10.0368"):
+            return False
+        if dhatu_id == "01.0988" and last_tok not in ("pari", "ni", "vi"):
+            return False
+    return True
 
 
 def _unroll_satva_slp1(s: str) -> list[tuple[str, bool]]:
@@ -561,7 +599,7 @@ def search_forms(
                 dict(h, prefix=pfx_chain, query_form=text, matched_via="upasarga_peel")
                 for h in sub_hits
                 if (h.get("prefix") or "") == ""
-                and (not satva_used or _satva_allowed(pfx_chain, h["dhatu_id"]))
+                and (not satva_used or _satva_allowed(pfx_chain, h["dhatu_id"], base_form, text))
             ]
             if base_hits:
                 return base_hits[:limit]

@@ -88,3 +88,68 @@ def test_search_mang_yoge_namul_anusvara_and_upasarga():
     viztubh = skt.search_forms("vizwubDaH", exact=True, limit=5)
     assert any(h["dhatu_id"] == "01.0460" and h["prefix"] == "vi" for h in viztubh)
     assert not any(h["dhatu_id"] == "09.0008" for h in viztubh)
+
+
+def test_satva_abhyasa_and_elided_abhyasa_regressions():
+    expected_present = [
+        ("pratyatizWipat", "01.1077"),
+        ("samasUzudat", "01.0025"),
+        ("paryasIziDat", "01.0049"),
+        ("AsIziDat", "01.0049"),
+        ("prAsUzavat", "02.0036"),
+        ("prAtuzwavat", "02.0038"),
+        ("prAsUzupat", "02.0063"),
+        ("prAsUzupata", "02.0063"),
+        ("pratisizatsati", "01.0990"),
+        ("pratyasIzadat", "01.0990"),
+        ("pratisasAda", "01.0990"),
+        ("AsIzadat", "10.0368"),
+        ("vizehivas", "01.0988"),
+        ("nissehe", "01.0988"),
+        ("parizizvaNkzAmbaBUva", "01.1131"),
+        ("parizizvaNkzAmbaBUvas", "01.1131"),
+        ("upAsizvidAmahi", "04.0127"),
+        ("pratisece", "01.0187"),
+        ("parisene", "08.0002"),
+        ("aBisece", "01.1152"),
+    ]
+    for form, dhatu_id in expected_present:
+        hits = skt.search_forms(form, exact=True, limit=10)
+        assert any(h["dhatu_id"] == dhatu_id for h in hits), f"missing {form} on {dhatu_id}: {hits}"
+
+    for stale in [
+        "pratyatisTipat",
+        "samasUsudat",
+        "paryasIsiDat",
+        "prAsUsupat",
+        "pratizasada",
+        "pratizasAda",
+        "pratizece",
+        "parizeRe",
+        "nizzehe",
+        "aBizece",
+        "parizisvaNkzAmbaBUva",
+        "parizisvaNkzAmbaBUvas",
+        "upAsisvidAmahi",
+    ]:
+        assert skt.search_forms(stale, exact=True, limit=5) == [], f"stale form still indexed: {stale}"
+
+    conj = skt.get_conjugations("01.1077", category="nich", prefix="prati")
+    assert "pratyatizWipat" in conj["nich"]["plung"]
+    assert "pratyatisTipat" not in conj["nich"]["plung"]
+
+
+def test_panini_6_1_81_and_82_yat_nipatana():
+    for query, expected_ids, npfx in [
+        ("jayyaH", {"01.0642", "01.1096"}, None),
+        ("ajayyaH", {"01.0642", "01.1096"}, "a"),
+        ("kzayyaH", {"01.0269", "05.0033", "06.0143"}, None),
+        ("akzayyaH", {"01.0269", "05.0033", "06.0143"}, "a"),
+        ("krayyaH", {"09.0001"}, None),
+        ("akrayyaH", {"09.0001"}, "a"),
+    ]:
+        hits = skt.search_forms(query, exact=True, limit=10)
+        ids = {h["dhatu_id"] for h in hits if h["pratyaya"] == "yat"}
+        assert expected_ids <= ids, f"{query} missing {expected_ids - ids}: {hits}"
+        if npfx:
+            assert all(h.get("nanj_prefix") == npfx for h in hits if h["pratyaya"] == "yat")

@@ -263,8 +263,11 @@ def unroll_mang_yoge(slp: str) -> list[str]:
 
 
 def normalize_anusvara_slp1(slp: str) -> str:
-    """Normalize ASCII 'm' before sibilants/h to SLP1 anusvāra 'M'."""
-    return re.sub(r"m(?=[Szsh])", "M", slp.strip())
+    """Normalize ASCII 'm' before sibilants/h to 'M', and padānta 'M' to 'm' (8.3.23)."""
+    s = re.sub(r"m(?=[Szsh])", "M", slp.strip())
+    if len(s) >= 2 and s.endswith("M"):
+        s = s[:-1] + "m"
+    return s
 
 
 def _peel_upasarga_once(s: str) -> list[tuple[str, str]]:

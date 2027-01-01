@@ -153,3 +153,13 @@ def test_panini_6_1_81_and_82_yat_nipatana():
         assert expected_ids <= ids, f"{query} missing {expected_ids - ids}: {hits}"
         if npfx:
             assert all(h.get("nanj_prefix") == npfx for h in hits if h["pratyaya"] == "yat")
+
+
+def test_padanta_anusvara_normalization():
+    from skt_morph_data.query import normalize_anusvara_slp1
+
+    assert normalize_anusvara_slp1("paWituM") == "paWitum"
+    assert normalize_anusvara_slp1("samupeyivAMsaM") == "samupeyivAMsam"
+    assert normalize_anusvara_slp1("vyaramsIt") == "vyaraMsIt"
+    hits = skt.search_forms("paWituM", exact=True, limit=5)
+    assert any(h.get("pratyaya") == "tumun" for h in hits), f"expected tumun hit for paWituM: {hits}"
